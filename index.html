@@ -1,0 +1,75 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>次回の自分へ｜チェックリスト</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ed;color:#243e36;font:16px/1.65 system-ui,sans-serif}header,main,footer{max-width:900px;margin:auto;padding:20px}header{border-bottom:1px solid #b8c8b9;display:flex;align-items:center;gap:12px;font-weight:bold}header b{background:#245747;color:white;border-radius:8px;padding:2px 10px;font-size:22px}main{padding-top:28px}h1{font-size:clamp(26px,5vw,40px);margin:8px 0 14px;line-height:1.3}h2{font-size:21px;margin:22px 0 8px}p{margin:8px 0}section,details.card{background:#fffef9;padding:clamp(16px,3vw,30px);border:1px solid #d3d6c8;border-radius:14px;margin:16px 0}label{display:block;font-weight:600;margin:12px 0 4px}button,select,textarea,input{font:inherit;border:1px solid #8c9d8f;border-radius:7px;padding:8px 12px;color:inherit;background:white}button,summary{cursor:pointer}button:hover{background:#e8efe5}button.primary{background:#235b49;color:white;border-color:#235b49}textarea,input,select{width:100%}textarea{resize:vertical;min-height:72px}button{margin:6px 6px 4px 0}summary{font-weight:650}.sticky{background:#fbefb9;padding:12px 16px;border-left:4px solid #b08b2b;margin:12px 0;white-space:pre-wrap}.small,footer{font-size:14px;color:#4c655a}.line{border-bottom:1px solid #ddd;padding:7px 0;white-space:pre-wrap;overflow-wrap:anywhere}.row{display:flex;gap:8px;align-items:center}.row select{flex:1;width:0}.row button{flex:none}progress{width:100%;height:10px;accent-color:#35765c}fieldset{border:0;padding:0;margin:0}#msg{color:#793a1d;white-space:pre-wrap}h1,h2,summary,.sticky{overflow-wrap:anywhere}footer{padding-bottom:40px}button:focus-visible,summary:focus-visible{outline:3px solid #c47b23}
+</style>
+<header><b>↗</b>次回の自分へ</header>
+<main><div id="msg" role="status"></div><div id="app"></div></main>
+<footer>このブラウザに自動保存します。別の端末への移動やデータの保管にはバックアップをご利用ください。
+<details><summary>バックアップ</summary><button id="savefile">書き出す</button><button id="loadfile">読み込む</button><input id="file" type="file" accept=".json,application/json" hidden></details></footer>
+<script>
+'use strict';
+const key='takano.nextself.v1', app=document.querySelector('#app'), msg=document.querySelector('#msg');
+const id=()=>crypto.randomUUID(), step=name=>({id:id(),name,next:[]});
+const makeList=(name,items)=>({id:id(),name,steps:items.map(step),runs:[]});
+function initial(){let l=makeList('note公開前チェック',['タイトルと冒頭を読み返す','ヘッダ画像をスマホ幅で確認する','本文のリンクを開いて確認する']);return {version:1,selected:l.id,lists:[l]}}
+const string=x=>typeof x==='string', nonempty=x=>string(x)&&x.trim().length>0;
+const items=(x,p)=>Array.isArray(x)&&x.length>0&&x.every(p);
+const unique=a=>new Set(a.map(x=>x.id)).size===a.length;
+const modes={log:'今回の記録',once:'次回だけ知らせる',always:'毎回の手順に追加'};
+function valid(s){
+ const base=x=>x&&nonempty(x.id)&&nonempty(x.name)&&Array.isArray(x.next)&&x.next.every(nonempty);
+ const date=x=>string(x)&&Number.isFinite(Date.parse(x));
+ const row=x=>base(x)&&typeof x.done==='boolean'&&string(x.note)&&Object.hasOwn(modes,x.mode)&&['未回答','役立った','不要だった'].includes(x.rating);
+ const run=r=>r&&date(r.start)&&(r.end===null||date(r.end))&&items(r.rows,row)&&unique(r.rows)&&(r.end===null||r.rows.every(x=>x.done));
+ const list=l=>l&&nonempty(l.id)&&nonempty(l.name)&&items(l.steps,base)&&unique(l.steps)&&Array.isArray(l.runs)&&l.runs.every(run)&&l.runs.every((r,i)=>r.end!==null||i===l.runs.length-1);
+ return s&&s.version===1&&items(s.lists,list)&&unique(s.lists)&&s.lists.some(l=>l.id===s.selected)
+}
+let db,raw,blocked=false;
+try{raw=localStorage.getItem(key);db=raw===null?initial():JSON.parse(raw);if(!valid(db))throw Error()}catch{blocked=true;msg.textContent='保存データを読み込めません。バックアップから復元してください。'}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const current=()=>db.lists.find(l=>l.id===db.selected);
+const active=l=>l.runs.find(r=>r.end===null);
+const dateLabel=t=>new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+function change(fn){
+ try{if(localStorage.getItem(key)!==raw){msg.textContent='別の画面で更新されました。再読み込みしてから操作してください。';return}
+ let copy=structuredClone(db);fn(copy,copy.lists.find(l=>l.id===copy.selected));let out=JSON.stringify(copy);localStorage.setItem(key,out);raw=out;db=copy;msg.textContent='';render()
+ }catch{msg.textContent='保存できませんでした。ブラウザの空き容量と保存設定をご確認ください。'}
+}
+function render(){
+ if(blocked)return;
+ const l=current(),r=active(l),row=r?.rows.find(x=>!x.done),history=l.runs.filter(x=>x.end).slice().reverse();
+ app.innerHTML='<label for="lists">チェックリスト</label><div class="row"><select id="lists">'+db.lists.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===l.id?'selected':'')+'>'+esc(v.name)+'</option>').join('')+'</select><button id="newlist">＋ 新規</button></div><div id="editor"></div><h1>'+esc(l.name)+'</h1>'+
+ (row?'<section><span class="small">進行中　'+r.rows.filter(x=>x.done).length+' / '+r.rows.length+' 完了</span><progress value="'+r.rows.filter(x=>x.done).length+'" max="'+r.rows.length+'"></progress><h2>'+esc(row.name)+'</h2>'+
+ (row.next.length?'<div class="sticky"><strong>前回の自分から</strong><br>'+row.next.map(esc).join('<br>')+'</div><label for="rating">この付箋は役立ちましたか？</label><select id="rating"><option>未回答</option><option>役立った</option><option>不要だった</option></select>':'')+
+ '<form id="finish"><label for="note">気づいたこと（任意）</label><textarea id="note" placeholder="例：画像の右端で文字が切れていた"></textarea><label for="mode">メモの残し方</label><select id="mode"><option value="log">今回の記録に残す</option><option value="once">次回だけ知らせる</option><option value="always">毎回の手順に追加する</option></select><p><button class="primary">この手順を完了</button></p></form></section>':
+ '<section><strong>手順　'+l.steps.length+' 件</strong><ol>'+l.steps.map(x=>'<li>'+esc(x.name)+(x.next.length?' <small>・付箋あり</small>':'')+'</li>').join('')+'</ol><button class="primary" id="start">今回のチェックを始める</button><button id="edit">手順を編集</button></section>')+
+ '<h2>実行履歴</h2>'+(history.length?history.map((v,i)=>'<details class="card"><summary>第'+(history.length-i)+'回　'+dateLabel(v.end)+' 完了</summary>'+v.rows.map(x=>'<div class="line">✓ '+esc(x.name)+(x.next.length?'<div class="sticky">前回から：'+x.next.map(esc).join('／')+'（'+esc(x.rating)+'）</div>':'')+(x.note?'<div class="small">'+modes[x.mode]+'：'+esc(x.note)+'</div>':'')+'</div>').join('')+'</details>').join(''):'<p class="small">最後の手順を終えると、今回の記録がここに残ります。</p>');
+ document.querySelector('#lists').onchange=e=>change(s=>{s.selected=e.target.value});
+ document.querySelector('#newlist').onclick=()=>edit(true);
+ if(!row){document.querySelector('#edit').onclick=()=>edit(false);document.querySelector('#start').onclick=()=>change((s,l)=>{l.runs.push({start:new Date().toISOString(),end:null,rows:l.steps.map(x=>({...structuredClone(x),done:false,mode:'log',note:'',rating:'未回答'}))});l.steps.forEach(x=>x.next=[])});return}
+ document.querySelector('#finish').onsubmit=e=>{e.preventDefault();const field=document.querySelector('#note'),note=field.value.trim(),mode=document.querySelector('#mode').value,rating=document.querySelector('#rating')?.value||'未回答';
+ if(!note&&mode!=='log'){field.setCustomValidity('残す内容を入力してください');field.reportValidity();field.oninput=()=>field.setCustomValidity('');document.querySelector('#mode').onchange=()=>field.setCustomValidity('');return}
+ change((s,l)=>{const r=active(l),x=r.rows.find(x=>!x.done),idx=l.steps.findIndex(a=>a.id===x.id);
+ Object.assign(x,{done:true,note,mode,rating});
+ if(mode==='once')l.steps[idx].next.push(note);
+ if(mode==='always')l.steps.splice(idx+1,0,step(note));
+ if(r.rows.every(a=>a.done))r.end=new Date().toISOString()})
+ }
+}
+function edit(fresh){
+ const l=current(),panel=document.querySelector('#editor');
+ panel.innerHTML='<section><form id="settings"><h2>'+(fresh?'新しいチェックリスト':'手順を編集')+'</h2><label for="title">リスト名</label><input id="title" required maxlength="120"><div id="fields"></div><button type="button" id="add">＋ 手順</button><button class="primary">保存</button><button type="button" id="cancel">閉じる</button></form></section>';
+ const title=document.querySelector('#title');title.value=fresh?'':l.name;
+ function add(x){const label=document.createElement('label');label.textContent='手順';const input=document.createElement('input');input.required=true;input.value=x?.name||'';input.dataset.id=x?.id||'';label.append(input);document.querySelector('#fields').append(label)}
+ if(fresh)add();else l.steps.forEach(add);
+ document.querySelector('#add').onclick=()=>add();document.querySelector('#cancel').onclick=()=>panel.replaceChildren();title.focus();
+ document.querySelector('#settings').onsubmit=e=>{e.preventDefault();const fields=[...document.querySelectorAll('#fields input')];if(!title.value.trim()||fields.some(f=>!f.value.trim())){msg.textContent='リスト名と手順を入力してください。';return}
+ change((s,l)=>{if(fresh){l=makeList(title.value.trim(),fields.map(f=>f.value.trim()));s.lists.push(l);s.selected=l.id}else{l.name=title.value.trim();l.steps=fields.map(f=>{const old=l.steps.find(x=>x.id===f.dataset.id);return old?{...old,name:f.value.trim()}:step(f.value.trim())})}})}
+}
+document.querySelector('#savefile').onclick=()=>{if(blocked)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.download='次回の自分へ-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+document.querySelector('#loadfile').onclick=()=>document.querySelector('#file').click();
+document.querySelector('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const s=JSON.parse(await f.text());if(!valid(s))throw Error();if(!confirm('現在の記録をバックアップの内容で置き換えますか？'))return;
+ if(localStorage.getItem(key)!==raw){msg.textContent='別の画面で更新されました。再読み込みしてください。';return}
+ const out=JSON.stringify(s);localStorage.setItem(key,out);raw=out;db=s;blocked=false;render();msg.textContent='バックアップを読み込みました。'}catch{msg.textContent='読み込めませんでした。バックアップ形式とブラウザの保存設定をご確認ください。'}};
+render();
+</script></html>
